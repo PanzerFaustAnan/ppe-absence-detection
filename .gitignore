@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+runs/
+datasets/
+prepared/
+*.mp4
+*.csv
+*.onnx
+*_openvino_model/
+*.engine
+EXPERIMENTS.md

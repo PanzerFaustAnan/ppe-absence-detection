@@ -1,0 +1,11 @@
+ultralytics==8.4.216
+imagehash==4.3.2
+lap
+pandas
+matplotlib
+# export / speed benchmark (notebook 06)
+onnx
+onnxslim
+onnxruntime
+openvino
+nncf
