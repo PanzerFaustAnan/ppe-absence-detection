@@ -1,5 +1,11 @@
 # Detecting what's missing: how should a safety camera decide a worker has no helmet?
 
+![The direct system tracking workers on a real factory clip](figures/ppe_demo.gif)
+
+*The direct system with ByteTrack tracking on a real factory clip. Every worker here wears a helmet, so no alarm should fire.*
+
+**In short:** I trained two YOLO26 systems that differ only in whether they learn what a missing helmet looks like. On their own data they are equally accurate, but they fail in opposite ways: under motion blur one goes quiet, and on distant workers or hidden heads the other raises false alarms. Exported to TensorRT FP16, the pipeline runs 11× faster with no loss in accuracy.
+
 I made this project entirely for my own learning, to get used to the tools behind real vision systems. I wanted to practise building a vision system the way a production team would, and to measure it carefully enough that I could defend every number.
 
 I picked construction-site safety (helmet detection), because the standard demo of it is easy to build and easy to fool yourself with. Most PPE repositories fine-tune YOLO on a `no_helmet` class, report one mAP number and show a GIF. I wanted to ask a question instead.
