@@ -111,7 +111,22 @@ weights/         direct and compositional models (Construction-PPE, seed 0)
 figures/         figures used above
 ```
 
-All notebooks ran on Kaggle (Tesla T4). To run the video pipeline yourself:
+All notebooks ran on Kaggle (Tesla T4), and each one is public there with its outputs:
+
+| Notebook | Kaggle |
+|---|---|
+| 00 · Setup and first inference | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-00-setup-and-first-inference) |
+| 01 · Data audit | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-01-data-audit) |
+| 02 · Splits and first training | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-02-splits-and-first-training) |
+| 03 · Direct vs compositional (H1) | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-03-direct-vs-compositional-h1) |
+| 04a · Train on SH17 | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-04a-train-on-sh17) |
+| 04b · Cross-dataset transfer (H2) | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-04b-cross-dataset-transfer-h2) |
+| 05 · Stress test (H4) | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-05-stress-test-h4) |
+| 06 · Speed and video | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-06-speed-and-video) |
+
+The notebooks load `ppe_study.py` from a Kaggle dataset ([study code](https://www.kaggle.com/datasets/ahmedanan17/ppe-study-code)), and notebook 06 uses the [factory test clip](https://www.kaggle.com/datasets/ahmedanan17/site-video).
+
+To run the video pipeline yourself:
 
 ```bash
 pip install -r requirements.txt
