@@ -2,7 +2,7 @@
 ppe_study.py - shared code for the PPE absence study.
 
 One file, imported by every notebook, so data preparation and evaluation are identical
-everywhere. On Kaggle it is attached as a small private dataset ("ppe-study-code").
+everywhere. On Kaggle it is attached as a dataset: https://www.kaggle.com/datasets/ahmedanan17/ppe-study-code
 """
 from __future__ import annotations
 
