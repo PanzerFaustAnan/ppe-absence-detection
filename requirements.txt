@@ -9,3 +9,5 @@ onnxslim
 onnxruntime
 openvino
 nncf
+# experiment tracking, model registry and monitoring (notebook 07)
+mlflow==3.18.1
