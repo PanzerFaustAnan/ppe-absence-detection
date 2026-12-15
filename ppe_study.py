@@ -515,18 +515,27 @@ def person_alarms(boxes_xyxy, cls, conf, formulation: str, tau: float, person_id
 
 
 def run_video(weights, formulation: str, tau: float, video_in, video_out, persist_frames: int = 15,
-              device=0, max_frames=None) -> dict:
+              device=0, max_frames=None, frame_transform=None, on_second=None) -> dict:
     """
     Video loop: decode -> detect + track (ByteTrack) -> per-person alarm -> persistence filter -> draw -> encode.
     A worker's ALARM switches on only after `persist_frames` consecutive alarm frames, and off only after
     `persist_frames` consecutive clear frames. This removes single-frame flicker.
     Returns timing per stage, events, and how much flicker the filter removed.
+
+    Optional hooks (used for live monitoring in notebook 07):
+      frame_transform(frame, frame_index) -> frame   e.g. degrade the image from some point on
+      on_second(stats: dict)                         called once per second of video with live statistics
     """
     import time
     import cv2
     from ultralytics import YOLO
     model = YOLO(str(weights))
+    if not Path(video_in).exists():
+        raise FileNotFoundError(f"Video not found: {video_in}")
     cap = cv2.VideoCapture(str(video_in))
+    if not cap.isOpened() or not cap.read()[0]:
+        raise RuntimeError(f"OpenCV cannot open or decode this video: {video_in}")
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)       # rewind after the test read
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     raw_path = str(Path(video_out).with_suffix(".raw.mp4"))
@@ -536,10 +545,13 @@ def run_video(weights, formulation: str, tau: float, video_in, video_out, persis
     raw_prev, raw_switches, filt_switches = {}, 0, 0
     events, stage = [], {"decode": [], "detect + track": [], "alarm logic + draw": [], "encode": []}
     f = 0
+    window = {"frames": 0, "person frames": 0, "raw alarms": 0, "ms": 0.0}   # per-second statistics
     while True:
         t0 = time.perf_counter(); ok, frame = cap.read(); t1 = time.perf_counter()
         if not ok or (max_frames and f >= max_frames):
             break
+        if frame_transform is not None:
+            frame = frame_transform(frame, f)
         r = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=min(tau, 0.1), imgsz=640,
                         device=device, verbose=False)[0]
         t2 = time.perf_counter()
@@ -571,6 +583,16 @@ def run_video(weights, formulation: str, tau: float, video_in, video_out, persis
         t3 = time.perf_counter(); writer.write(frame); t4 = time.perf_counter()
         for k, (a, z) in zip(stage, [(t0, t1), (t1, t2), (t2, t3), (t3, t4)]):
             stage[k].append((z - a) * 1000)
+        window["frames"] += 1; window["person frames"] += len(pidx); window["raw alarms"] += int(raw.sum())
+        window["ms"] += (t4 - t0) * 1000
+        if on_second is not None and window["frames"] >= round(fps):
+            visible = {int(ids[i]) for i in pidx}
+            on_second({"second": int(round(f / fps)), "frame": f,
+                       "workers in view": window["person frames"] / window["frames"],
+                       "raw alarm rate": window["raw alarms"] / max(window["person frames"], 1),
+                       "confirmed alarms": sum(1 for t in visible if state.get(t)),
+                       "pipeline fps": 1000 * window["frames"] / max(window["ms"], 1e-9)})
+            window = {"frames": 0, "person frames": 0, "raw alarms": 0, "ms": 0.0}
         f += 1
     cap.release(); writer.release()
     import shutil
@@ -588,3 +610,40 @@ def run_video(weights, formulation: str, tau: float, video_in, video_out, persis
             "alarm switches per minute, raw per-frame": raw_switches / max(minutes, 1e-9),
             "alarm switches per minute, with persistence filter": filt_switches / max(minutes, 1e-9),
             "events": events}
+
+
+# ================================================================ MLflow model (notebook 07)
+try:
+    import mlflow.pyfunc as _mlflow_pyfunc
+    _PyfuncBase = _mlflow_pyfunc.PythonModel
+except ImportError:                     # mlflow is optional for everything else in this module
+    _PyfuncBase = object
+
+
+class PPEAlarmModel(_PyfuncBase):
+    """
+    MLflow pyfunc model = YOLO weights + the alarm rule + its threshold, packaged as one deployable unit.
+    Input:  DataFrame with a column "image_path".
+    Output: one row per detected worker: image, box (normalized), person confidence, alarm (True = no helmet).
+    """
+
+    def __init__(self, formulation: str, tau: float):
+        self.formulation, self.tau = formulation, float(tau)
+
+    def load_context(self, context):
+        from ultralytics import YOLO
+        self.model = YOLO(context.artifacts["weights"])
+
+    def predict(self, context, model_input, params=None):
+        rows = []
+        for path in model_input["image_path"].tolist():
+            r = self.model.predict(path, imgsz=640, conf=0.01, verbose=False)[0]
+            b = r.boxes
+            xyxy, cls, conf = b.xyxyn.cpu().numpy(), b.cls.cpu().numpy().astype(int), b.conf.cpu().numpy()
+            pidx = np.where((cls == 0) & (conf >= PERSON_CONF))[0]
+            alarms = person_alarms(xyxy, cls, conf, self.formulation, self.tau, pidx)
+            for k, i in enumerate(pidx):
+                rows.append({"image": Path(path).name, "x1": float(xyxy[i, 0]), "y1": float(xyxy[i, 1]),
+                             "x2": float(xyxy[i, 2]), "y2": float(xyxy[i, 3]),
+                             "person confidence": float(conf[i]), "alarm": bool(alarms[k])})
+        return pd.DataFrame(rows, columns=["image", "x1", "y1", "x2", "y2", "person confidence", "alarm"])
