@@ -43,6 +43,7 @@ Both use the same images, splits, model (YOLO26n) and training settings. The onl
 5. **Took it toward deployment:**
    - exported to ONNX, OpenVINO (FP32 and INT8) and TensorRT FP16, and checked worker-level accuracy after every export;
    - built a video pipeline with ByteTrack tracking and a persistence filter against alarm flicker.
+6. **Put the whole study into MLflow** (notebook 07): experiment tracking, a model registry and live monitoring of the video pipeline.
 
 ## What I found
 
@@ -84,6 +85,36 @@ TensorRT FP16 gave an 11× speed-up with no loss in accuracy. INT8 was faster on
 - **Compositional:** 246 → **40** per minute. The filter removed most of the flicker, but compositional still raised false alarms on a clip without a single violation.
 - **The bottleneck was writing the annotated 4K video** (60 ms per frame), not the model (16 ms for detection + tracking on a T4).
 
+**6. MLflow: tracking, registry and live monitoring.** Notebook 07 puts every run of the study into one MLflow store (SQLite backend, so the Model Registry works):
+
+| Experiment | Runs | What each run holds |
+|---|---|---|
+| `ppe-training` | 12 | training parameters, per-epoch curves, test AP, worker-level F1 / recall / false-alarm rate on both test sets, the alarm threshold chosen on val, plots and `best.pt` |
+| `ppe-stress-test` | 109 | one parent run per model with a nested child run per condition and level |
+| `ppe-deployment` | 7 | one run per export format: latency p50/p95, FPS and worker-level F1 |
+| `ppe-video-monitoring` | 2 | the video pipeline logging live, once per second of video |
+| `ppe-live-training` | 1 | a short training run logged by Ultralytics' own MLflow callback |
+
+The 12 training runs, the stress test and the speed benchmark ran before I added MLflow, so they are back-filled from the saved outputs of notebooks 03–06 (same files, same numbers) and tagged `source = backfilled`. The video-monitoring and live-training runs logged to MLflow as they ran.
+
+![Training curves read back from MLflow](figures/mlflow_training_curves.png)
+
+- **Queries instead of CSV files.** The H1/H2 comparison (12 models × 2 test sets) now comes out of one `mlflow.search_runs` call, filtered with a SQL-like string.
+- **Model Registry.** The alarm rule and its threshold live in code, so a weights file alone is not a deployable model. I wrapped weights + rule + threshold in an MLflow pyfunc model and registered both formulations: `ppe-helmet-alarm-direct` as `@champion` (threshold 0.05) and `ppe-helmet-alarm-compositional` as `@challenger` (threshold 0.10). The champion loads back from `models:/ppe-helmet-alarm-direct@champion` and returns one row per worker with its alarm decision.
+- **Live monitoring.** The video pipeline calls a hook once per second, and the hook logs the raw alarm rate, confirmed alarms, workers in view and pipeline FPS. From the middle of the clip I degraded the frames with motion blur (16 px at 640-px input), and a drift rule watched for the alarm rate rising above normal.
+
+![Live monitoring logged to MLflow](figures/mlflow_monitoring.png)
+
+The monitor raised **no alert**, and that is the interesting result. Compositional's false-alarm rate on this all-helmet clip **fell** from 0.19 to 0.02 after the blur started, reaching zero from second 10. That fits finding 3: a degraded image makes a system go quiet. Most likely the detector stopped finding the workers at all. (The "workers in view" series is logged in the store; I haven't checked it yet.) A monitor that only watches for *more* alarms can't see a camera that has gone quiet. The rule needs to watch for drops too, and the workers-in-view count is the more direct signal.
+
+To browse the store yourself, download `mlflow_store.zip` from the notebook 07 output and run:
+
+```bash
+pip install mlflow==3.18.1
+python scripts/mlflow_relocate.py mlflow   # rewrites the absolute Kaggle paths once
+mlflow ui --backend-store-uri sqlite:///mlflow/mlflow.db
+```
+
 ## What went wrong along the way
 
 - **I made two analysis mistakes and corrected them in the open:**
@@ -105,8 +136,8 @@ TensorRT FP16 gave an 11× speed-up with no loss in accuracy. INT8 was faster on
 
 ```
 ppe_study.py     shared code: splits, label conversion, worker-level evaluation, stress tests, video pipeline
-notebooks/       00 setup · 01 data audit · 02 splits · 03 H1 · 04a/04b H2 · 05 stress test · 06 speed + video
-scripts/         run_video.py: run the alarm pipeline on any video
+notebooks/       00 setup · 01 data audit · 02 splits · 03 H1 · 04a/04b H2 · 05 stress test · 06 speed + video · 07 MLflow
+scripts/         run_video.py: run the alarm pipeline on any video · mlflow_relocate.py: open the MLflow store on another computer
 weights/         direct and compositional models (Construction-PPE, seed 0)
 figures/         figures used above
 ```
@@ -123,6 +154,7 @@ All notebooks ran on Kaggle (Tesla T4), and each one is public there with its ou
 | 04b · Cross-dataset transfer (H2) | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-04b-cross-dataset-transfer-h2) |
 | 05 · Stress test (H4) | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-05-stress-test-h4) |
 | 06 · Speed and video | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-06-speed-and-video) |
+| 07 · MLflow tracking, registry and monitoring | [open](https://www.kaggle.com/code/ahmedanan17/ppe-study-07-mlflow-tracking) |
 
 The notebooks load `ppe_study.py` from a Kaggle dataset ([study code](https://www.kaggle.com/datasets/ahmedanan17/ppe-study-code)), and notebook 06 uses the [factory test clip](https://www.kaggle.com/datasets/ahmedanan17/site-video).
 
